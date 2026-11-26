@@ -89,6 +89,8 @@ header{padding:14px 16px 8px}
   try{ var b = JSON.parse(localStorage.getItem('rt-best')||'null'); if(b) best = b; }catch(e){}
 
   function saveBest(){ try{ localStorage.setItem('rt-best', JSON.stringify(best)); }catch(e){} }
+  var newRec = false;
+  function recordBest(rt){ var r = Math.round(rt); if(best[mode] === null || r < best[mode]){ best[mode] = r; saveBest(); newRec = true; } }
   function avg(a){ return a.length ? Math.round(a.reduce(function(x,y){return x+y;},0)/a.length) : null; }
   function set(cls){ stage.className = cls || ''; }
   function show(b, t){ big.innerHTML = b || ''; txt.innerHTML = t || ''; }
@@ -101,7 +103,7 @@ header{padding:14px 16px 8px}
   function roundLabel(){ roundEl.textContent = (state==='idle'||state==='done') ? '' : (Math.min(times.length+1, ROUNDS[mode]) + ' / ' + ROUNDS[mode]); }
 
   function reset(){
-    clearTimeout(timer); times = []; state = 'idle'; target.style.display = 'none';
+    clearTimeout(timer); times = []; newRec = false; state = 'idle'; target.style.display = 'none';
     set(''); roundLabel();
     show(mode==='react' ? L('rReady') : L('gTitle'), mode==='react' ? L('rHint') : L('gHint'));
     stats();
@@ -111,7 +113,7 @@ header{padding:14px 16px 8px}
     state = 'done'; target.style.display = 'none'; set('done'); roundLabel();
     var a = avg(times), mn = Math.round(Math.min.apply(null, times));
     var rec = '';
-    if(best[mode] === null || mn < best[mode]){ best[mode] = mn; saveBest(); rec = '<br>' + L('rec'); }
+    if(newRec) rec = '<br>' + L('rec');
     show(a + '<small>ms</small>', L('avgMax')(mn) + rec + '<br>' + L('again'));
     stats();
   }
@@ -134,7 +136,7 @@ header{padding:14px 16px 8px}
     }
     else if(state === 'early'){ reactNext(); }
     else if(state === 'go'){
-      var rt = performance.now() - t0; times.push(rt); state = 'result'; set('done');
+      var rt = performance.now() - t0; times.push(rt); recordBest(rt); state = 'result'; set('done');
       show(Math.round(rt) + '<small>ms</small>', times.length < ROUNDS.react ? L('next') : L('toRes'));
       stats();
     }
@@ -157,7 +159,7 @@ header{padding:14px 16px 8px}
   target.addEventListener('pointerdown', function(e){
     if(mode !== 'target' || state !== 'go') return;
     e.stopPropagation();
-    var rt = performance.now() - t0; times.push(rt); target.style.display = 'none';
+    var rt = performance.now() - t0; times.push(rt); recordBest(rt); target.style.display = 'none';
     stats();
     if(times.length >= ROUNDS.target) finish(); else targetNext();
   });
