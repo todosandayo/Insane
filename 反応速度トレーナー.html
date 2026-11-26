@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>反応速度トレーナー</title>
+<style>
+:root{
+  --bg:#e9eef3; --ink:#14213d; --sub:#5b6b82; --panel:#fff; --line:#cfd8e3;
+  --wait:#d64550; --go:#15a37a; --idle:#14213d; --early:#e0a100;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--bg:#0f1724;--ink:#eef2f7;--sub:#93a2b8;--panel:#18233a;--line:#2a3856;--idle:#2a3b63}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+header{padding:14px 16px 8px}
+.top{display:flex;justify-content:space-between;align-items:center;margin:0 0 10px}h1{font-size:18px;margin:0;font-weight:700}#lang{border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px}#lang:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.tabs{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs button{flex:1;border:0;background:none;color:var(--sub);font:inherit;font-size:14px;font-weight:600;padding:9px 0;border-radius:9px}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
+.tabs button:focus-visible,#stage:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+#stage{flex:1;margin:8px 16px;border-radius:20px;background:var(--idle);color:#fff;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;min-height:240px;transition:background .08s}
+#stage.wait{background:var(--wait)}
+#stage.go{background:var(--go)}
+#stage.early{background:var(--early)}
+#stage.done{background:var(--idle)}
+#msg{padding:0 24px;pointer-events:none}
+#big{font-size:48px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;word-break:keep-all;overflow-wrap:anywhere}
+#big:has(small){font-size:clamp(88px,30vw,132px);line-height:1;letter-spacing:-.02em}
+#big small{display:block;font-size:28px;font-weight:700;letter-spacing:.04em;margin-top:6px;opacity:.85}
+#txt{font-size:19px;font-weight:600;margin-top:18px;line-height:1.6;opacity:.95}
+#target{position:absolute;width:68px;height:68px;border-radius:50%;background:#fff;border:6px solid var(--wait);display:none;box-shadow:0 0 0 6px rgba(255,255,255,.25)}
+#round{position:absolute;top:12px;left:16px;font-size:13px;opacity:.8;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 16px 8px}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.stats b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--sub)}
+#log{padding:0 16px 14px;font-size:13px;color:var(--sub);min-height:20px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1 id="title">反応速度トレーナー</h1><button id="lang" aria-label="Language">EN</button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-react" aria-selected="true">反応テスト</button>
+    <button role="tab" id="t-target" aria-selected="false">ターゲット</button>
+  </div>
+</header>
+
+<div id="stage" tabindex="0" role="button" aria-live="polite">
+  <div id="round"></div>
+  <div id="msg"><div id="big"></div><div id="txt"></div></div>
+  <div id="target"></div>
+</div>
+
+<div class="stats">
+  <div><b id="sLast">–</b><span id="lLast">直近(ms)</span></div>
+  <div><b id="sAvg">–</b><span id="lAvg">平均(ms)</span></div>
+  <div><b id="sBest">–</b><span id="lBest">自己ベスト(ms)</span></div>
+</div>
+<div id="log"></div>
+
+<script>
+(function(){
+  var ROUNDS = {react:5, target:10};
+  var mode = 'react', state = 'idle', times = [], timer = null, t0 = 0;
+  var stage = document.getElementById('stage'), big = document.getElementById('big'),
+      txt = document.getElementById('txt'), roundEl = document.getElementById('round'),
+      target = document.getElementById('target'), logEl = document.getElementById('log');
+  var best = {react:null, target:null};
+  var T = {
+    ja:{title:'反応速度トレーナー',tReact:'反応テスト',tTarget:'ターゲット',last:'直近(ms)',avg:'平均(ms)',best:'自己ベスト(ms)',
+      rReady:'準備はいい？',rHint:'画面をタップして開始。<br>赤が緑に変わったらすぐタップ。',gTitle:'ターゲット',gHint:'画面をタップして開始。<br>白い丸が出たらすぐタップ。',
+      wait:'待って…',waitHint:'緑になるまでタップしない',now:'今！',early:'早すぎ！',earlyHint:'タップでやり直し',
+      next:'タップで次へ',toRes:'タップで結果へ',avgMax:function(m){return '平均 / 最速 '+m+'ms';},rec:'自己ベスト更新！',again:'タップでもう一度',lang:'EN'},
+    en:{title:'Reaction Time Trainer',tReact:'Reaction',tTarget:'Target',last:'Last (ms)',avg:'Average (ms)',best:'Best (ms)',
+      rReady:'Ready?',rHint:'Tap to start.<br>When red turns green, tap right away.',gTitle:'Target',gHint:'Tap to start.<br>Tap the white circle as soon as it appears.',
+      wait:'Wait…',waitHint:'Don\'t tap until it turns green',now:'Now!',early:'Too soon!',earlyHint:'Tap to retry',
+      next:'Tap for next',toRes:'Tap for results',avgMax:function(m){return 'Average / Fastest '+m+'ms';},rec:'New personal best!',again:'Tap to play again',lang:'日本語'}
+  };
+  var guess = /^ja/i.test(navigator.language||'') ? 'ja' : 'en', lang = guess;
+  try{ lang = localStorage.getItem('rt-lang') || guess; }catch(e){}
+  if(!T[lang]) lang = guess;
+  function L(k){ return T[lang][k]; }
+  try{ var b = JSON.parse(localStorage.getItem('rt-best')||'null'); if(b) best = b; }catch(e){}
+
+  function saveBest(){ try{ localStorage.setItem('rt-best', JSON.stringify(best)); }catch(e){} }
+  function avg(a){ return a.length ? Math.round(a.reduce(function(x,y){return x+y;},0)/a.length) : null; }
+  function set(cls){ stage.className = cls || ''; }
+  function show(b, t){ big.innerHTML = b || ''; txt.innerHTML = t || ''; }
+  function stats(){
+    document.getElementById('sLast').textContent = times.length ? Math.round(times[times.length-1]) : '–';
+    var a = avg(times); document.getElementById('sAvg').textContent = a === null ? '–' : a;
+    document.getElementById('sBest').textContent = best[mode] === null ? '–' : best[mode];
+    logEl.textContent = times.length ? times.map(function(t){return Math.round(t);}).join(' / ') : '';
+  }
+  function roundLabel(){ roundEl.textContent = (state==='idle'||state==='done') ? '' : (Math.min(times.length+1, ROUNDS[mode]) + ' / ' + ROUNDS[mode]); }
+
+  function reset(){
+    clearTimeout(timer); times = []; state = 'idle'; target.style.display = 'none';
+    set(''); roundLabel();
+    show(mode==='react' ? L('rReady') : L('gTitle'), mode==='react' ? L('rHint') : L('gHint'));
+    stats();
+  }
+
+  function finish(){
+    state = 'done'; target.style.display = 'none'; set('done'); roundLabel();
+    var a = avg(times), mn = Math.round(Math.min.apply(null, times));
+    var rec = '';
+    if(best[mode] === null || mn < best[mode]){ best[mode] = mn; saveBest(); rec = '<br>' + L('rec'); }
+    show(a + '<small>ms</small>', L('avgMax')(mn) + rec + '<br>' + L('again'));
+    stats();
+  }
+
+  /* 反応テスト */
+  function reactNext(){
+    state = 'wait'; set('wait'); roundLabel();
+    show(L('wait'), L('waitHint'));
+    timer = setTimeout(function(){
+      requestAnimationFrame(function(){
+        set('go'); show(L('now'), ''); t0 = performance.now(); state = 'go';
+      });
+    }, 1500 + Math.random()*3000);
+  }
+  function reactTap(){
+    if(state === 'idle'){ times = []; reactNext(); }
+    else if(state === 'wait'){
+      clearTimeout(timer); state = 'early'; set('early');
+      show(L('early'), L('earlyHint'));
+    }
+    else if(state === 'early'){ reactNext(); }
+    else if(state === 'go'){
+      var rt = performance.now() - t0; times.push(rt); state = 'result'; set('done');
+      show(Math.round(rt) + '<small>ms</small>', times.length < ROUNDS.react ? L('next') : L('toRes'));
+      stats();
+    }
+    else if(state === 'result'){ times.length >= ROUNDS.react ? finish() : reactNext(); }
+    else if(state === 'done'){ reset(); }
+  }
+
+  /* ターゲット */
+  function targetNext(){
+    state = 'wait'; set(''); roundLabel(); target.style.display = 'none';
+    show('', '');
+    timer = setTimeout(function(){
+      var w = stage.clientWidth, h = stage.clientHeight, s = 68, m = 12;
+      target.style.left = (m + Math.random()*(w - s - m*2)) + 'px';
+      target.style.top = (m + 28 + Math.random()*(h - s - m*2 - 28)) + 'px';
+      target.style.display = 'block';
+      requestAnimationFrame(function(){ t0 = performance.now(); state = 'go'; });
+    }, 400 + Math.random()*900);
+  }
+  target.addEventListener('pointerdown', function(e){
+    if(mode !== 'target' || state !== 'go') return;
+    e.stopPropagation();
+    var rt = performance.now() - t0; times.push(rt); target.style.display = 'none';
+    stats();
+    if(times.length >= ROUNDS.target) finish(); else targetNext();
+  });
+  function targetTap(){
+    if(state === 'idle'){ times = []; targetNext(); }
+    else if(state === 'done'){ reset(); }
+  }
+
+  stage.addEventListener('pointerdown', function(e){
+    e.preventDefault();
+    mode === 'react' ? reactTap() : targetTap();
+  });
+  stage.addEventListener('keydown', function(e){
+    if(e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); mode === 'react' ? reactTap() : targetTap(); }
+  });
+
+  function setMode(m){
+    mode = m;
+    document.getElementById('t-react').setAttribute('aria-selected', m==='react');
+    document.getElementById('t-target').setAttribute('aria-selected', m==='target');
+    reset();
+  }
+  function applyLang(){
+    document.documentElement.lang = lang;
+    document.title = L('title');
+    document.getElementById('title').textContent = L('title');
+    document.getElementById('t-react').textContent = L('tReact');
+    document.getElementById('t-target').textContent = L('tTarget');
+    document.getElementById('lLast').textContent = L('last');
+    document.getElementById('lAvg').textContent = L('avg');
+    document.getElementById('lBest').textContent = L('best');
+    document.getElementById('lang').textContent = L('lang');
+    reset();
+  }
+  document.getElementById('lang').onclick = function(){
+    lang = lang === 'ja' ? 'en' : 'ja';
+    try{ localStorage.setItem('rt-lang', lang); }catch(e){}
+    applyLang();
+  };
+  document.getElementById('t-react').onclick = function(){ setMode('react'); };
+  document.getElementById('t-target').onclick = function(){ setMode('target'); };
+  applyLang();
+})();
+</script>
+</body>
+</html>
